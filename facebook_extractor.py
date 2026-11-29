@@ -21,10 +21,13 @@ _VIDEO_KEYS = {
     "browser_native_sd_url", "progressive_url", "video_url",
     "dash_manifest_url", "manifest_url", "playable_url_dash",
     "hls_playlist_url", "dashmanifesturl", "dashmanifest",
+    "og:video", "og:video:url", "og:video:secure_url",
+    "twitter:player:stream",
 }
 _IMAGE_KEYS = {
     "image", "image_url", "photo", "photo_url", "photo_image",
     "thumbnail", "thumbnail_url", "preview_image",
+    "og:image", "og:image:url", "twitter:image",
 }
 _VIDEO_ID_KEYS = {"video_id", "videoid", "root_video_id"}
 _URL_RE = re.compile(r"https?://[^\s<>\"'\\]+", re.I)
@@ -58,7 +61,10 @@ def _media_kind(key, value):
         return "progressive"
     if key in _IMAGE_KEYS or any(token in key for token in (
             "thumbnail", "photo_image", "image_url")):
-        if re.search(r"\.(?:jpe?g|png|webp|gif|avif)(?:$)", lower):
+        # Open Graph image URLs may be signed or extension-less CDN paths.
+        # They are candidates only; a later download step must validate them.
+        if (key in {"og:image", "og:image:url", "twitter:image"}
+                or re.search(r"\.(?:jpe?g|png|webp|gif|avif)(?:$)", lower)):
             return "image"
     return None
 
@@ -168,6 +174,26 @@ def parse_facebook_page(page_html, page_url=""):
             r"<script\b[^>]*>(.*?)</script\s*>",
             page_html or "", re.I | re.S):
         _parse_json_text(match.group(1), candidates, video_ids)
+
+    # Facebook often exposes a usable preview/photo or video reference in
+    # Open Graph metadata even when the rendered DOM contains no data-store.
+    # Treat these as discovery candidates, not as confirmed downloadable URLs.
+    for key, raw_value in parser.meta.items():
+        value = _clean(raw_value)
+        if not value.startswith(("https://", "http://")):
+            continue
+        if not _is_facebook_media_url(value):
+            continue
+        kind = _media_kind(key, value)
+        if kind:
+            candidates.append({
+                "url": value,
+                "kind": kind,
+                "quality": _quality(key),
+                "source_key": key,
+                "width": None,
+                "height": None,
+            })
 
     # De-duplicate by URL while retaining the richer first structured record.
     unique = {}
