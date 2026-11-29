@@ -18,6 +18,19 @@ class FacebookParserTests(unittest.TestCase):
         self.assertEqual(result["videos"][0]["quality"], "HD")
         self.assertEqual(result["videos"][1]["quality"], "SD")
 
+    def test_page_parser_reads_open_graph_media_metadata(self):
+        page = r'''
+        <meta property="og:title" content="Public Facebook post">
+        <meta property="og:image" content="https://scontent.xx.fbcdn.net/v/t39/photo.jpg?stp=abc">
+        <meta property="og:video:secure_url" content="https://video.xx.fbcdn.net/v/t42/video.mp4?token=abc">
+        '''
+        result = parse_facebook_page(page, "https://www.facebook.com/posts/123")
+        self.assertEqual(result["title"], "Public Facebook post")
+        self.assertEqual(len(result["images"]), 1)
+        self.assertEqual(len(result["videos"]), 1)
+        self.assertEqual(result["videos"][0]["kind"], "progressive")
+        self.assertEqual(result["images"][0]["source_key"], "og:image")
+
     def test_payload_parser_reads_progressive_dash_hls_and_photo(self):
         payload = {
             "video_id": "9988",
