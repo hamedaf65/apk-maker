@@ -470,7 +470,19 @@ def _download_gallery_post(url, root, platform_name, cookies_file, log, on_progr
 
         for destination in folders:
             _write_post_text(destination, captions.get(destination, ""), url)
-            if not merge_separate_audio_video(destination, log):
+            if platform_name == "facebook" and not ffmpeg_diagnostic().startswith("FFmpeg ready"):
+                staged = _media_files(destination)
+                video_files = [path for path in staged
+                               if os.path.splitext(path)[1].lower() in VIDEO_EXTENSIONS]
+                audio_files = [path for path in staged
+                               if os.path.splitext(path)[1].lower() in AUDIO_EXTENSIONS]
+                if audio_files or len(video_files) > 1:
+                    raise DownloadError(
+                        "Facebook returned separate audio/video tracks, but this device has no working FFmpeg. "
+                        "Original tracks were preserved."
+                    )
+                log("Facebook: no separate tracks detected; keeping the single-file media without FFmpeg.")
+            elif not merge_separate_audio_video(destination, log):
                 raise DownloadError(
                     platform_name + " returned separate audio/video tracks, but FFmpeg could not combine them. "
                     "Original tracks were preserved in the staging folder."
