@@ -12,6 +12,7 @@ class FakeResponse:
         self.headers = {"Content-Type": content_type, "Content-Length": str(sum(map(len, chunks)))}
         self._chunks = chunks
         self.status = status
+        self.status_code = status
         self.closed = False
 
     def raise_for_status(self):
