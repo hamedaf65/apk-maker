@@ -72,9 +72,11 @@ def download_public_candidates(candidates, output_dir, kind, log, on_progress=No
     }
     for index, item in enumerate(selected, 1):
         url = item["url"]
-        response = requests.get(url, headers=headers, stream=True, timeout=(15, 60))
+        response = requests.get(url, headers=headers, stream=True, timeout=(15, 60), allow_redirects=False)
         try:
             response.raise_for_status()
+            if 300 <= response.status_code < 400:
+                raise RuntimeError("Facebook media URL redirected; refusing an unverified redirect.")
             if not _allowed_host(response.url):
                 raise RuntimeError("Facebook media redirected outside an allowed Facebook media host.")
             content_type = response.headers.get("Content-Type", "").split(";", 1)[0].lower()
