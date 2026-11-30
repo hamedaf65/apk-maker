@@ -514,9 +514,12 @@ def _download_ytdlp(url, root, platform_name, log, on_progress=None, cookies_fil
     import yt_dlp
 
     executable = _ffmpeg_path()
-    if not executable:
-        raise DownloadError("FFmpeg is not executable on this device. " + ffmpeg_diagnostic())
-    log(ffmpeg_diagnostic())
+    if platform_name != "facebook":
+        if not executable:
+            raise DownloadError("FFmpeg is not executable on this device. " + ffmpeg_diagnostic())
+        log(ffmpeg_diagnostic())
+    elif executable:
+        log("Facebook: FFmpeg is available; progressive single-file streams are still preferred.")
 
     attempts = (None, ["web_embedded"], ["mweb"]) if platform_name == "youtube" else (None,)
     last_error = None
@@ -530,8 +533,9 @@ def _download_ytdlp(url, root, platform_name, log, on_progress=None, cookies_fil
             "fragment_retries": 3,
             "extractor_retries": 3,
             "socket_timeout": 35,
-            "ffmpeg_location": executable,
         }
+        if executable:
+            options["ffmpeg_location"] = executable
         if cookies_file and os.path.isfile(cookies_file):
             options["cookiefile"] = cookies_file
             log(platform_name + ": using saved app-private session cookies.")
@@ -573,7 +577,11 @@ def _download_ytdlp(url, root, platform_name, log, on_progress=None, cookies_fil
             options.update({
                 # Prefer a progressive stream (video+audio in one file).
                 # Only fall back to separate best-video + best-audio when needed.
-                "format": "best[acodec!=none][vcodec!=none]/bv+ba/b",
+                "format": (
+                    "best[acodec!=none][vcodec!=none]"
+                    if platform_name == "facebook"
+                    else "best[acodec!=none][vcodec!=none]/bv+ba/b"
+                ),
                 "merge_output_format": "mkv",
                 "outtmpl": os.path.join(destination, "%(title).120B.%(ext)s"),
                 "progress_hooks": [progress_hook],
@@ -586,15 +594,21 @@ def _download_ytdlp(url, root, platform_name, log, on_progress=None, cookies_fil
                 raise DownloadError("yt-dlp returned exit code " + str(result))
 
             saved = _media_files(destination)
-            combined = [path for path in saved if _probe_streams(path) == (True, True)]
-            if not combined:
-                merged = merge_separate_audio_video(destination, log)
-                saved = _media_files(destination)
+            if platform_name == "facebook":
+                # Facebook is restricted to a progressive audio+video format here,
+                # so this path does not depend on the broken Android FFmpeg binary.
+                if not any(os.path.splitext(path)[1].lower() in VIDEO_EXTENSIONS for path in saved):
+                    raise DownloadError("Facebook did not produce a progressive video file.")
+            else:
                 combined = [path for path in saved if _probe_streams(path) == (True, True)]
-                if not merged or not combined:
-                    raise DownloadError(
-                        platform_name + " completed extraction but produced no single file containing both video and audio."
-                    )
+                if not combined:
+                    merged = merge_separate_audio_video(destination, log)
+                    saved = _media_files(destination)
+                    combined = [path for path in saved if _probe_streams(path) == (True, True)]
+                    if not merged or not combined:
+                        raise DownloadError(
+                            platform_name + " completed extraction but produced no single file containing both video and audio."
+                        )
 
             _write_post_text(destination, info.get("description") or info.get("title") or "", url)
             log(platform_name + " media and caption saved into the account/post folder.")
@@ -607,6 +621,27 @@ def _download_ytdlp(url, root, platform_name, log, on_progress=None, cookies_fil
             continue
 
     raise DownloadError(str(last_error or platform_name + " could not extract this post."))
+
+
+
+
+
+def _download_facebook_candidates(report, url, root, kind, log, on_progress=None):
+    """Save media URLs found in the publicly rendered Facebook page."""
+    from facebook_media import download_public_candidates
+
+    candidates = report.get("images" if kind == "image" else "videos") or []
+    destination = os.path.join(root, "facebook", "unknown", _post_id({}, url))
+    saved = download_public_candidates(
+        candidates, destination, kind, log, on_progress=on_progress
+    )
+    _write_post_text(
+        destination,
+        report.get("description") or report.get("title") or "",
+        url,
+    )
+    log("Facebook public " + kind + " saved into the account/post folder.")
+    return destination
 
 
 def run(url, root, cookies_file, log, on_progress=None):
@@ -669,6 +704,12 @@ def run(url, root, cookies_file, log, on_progress=None):
                             str(report.get("video_count", 0)) + " video candidate(s), " +
                             str(report.get("image_count", 0)) + " image candidate(s)"
                         )
+                        try:
+                            return _download_facebook_candidates(
+                                report, resolved_url, root, "image", log, on_progress
+                            )
+                        except Exception as direct_error:
+                            log("Facebook direct public-image fallback failed: " + repr(direct_error)[:240])
                     except Exception as inspect_error:
                         diagnostic = "capture failed: " + repr(inspect_error)[:240]
                         log("Facebook public-page diagnostic failed: " + diagnostic)
@@ -695,6 +736,12 @@ def run(url, root, cookies_file, log, on_progress=None):
                         str(report.get("video_count", 0)) + " video candidate(s), " +
                         str(report.get("image_count", 0)) + " image candidate(s)"
                     )
+                    try:
+                        return _download_facebook_candidates(
+                            report, resolved_url, root, "video", log, on_progress
+                        )
+                    except Exception as direct_error:
+                        log("Facebook direct public-video fallback failed: " + repr(direct_error)[:240])
                 except Exception as inspect_error:
                     diagnostic = "capture failed: " + repr(inspect_error)[:240]
                     log("Facebook public-page diagnostic failed: " + diagnostic)
