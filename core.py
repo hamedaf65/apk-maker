@@ -198,6 +198,28 @@ def _ffmpeg_path():
     return None
 
 
+def _quickjs_path():
+    """Find the bundled Android QuickJS executable or a host qjs binary."""
+    configured = os.environ.get("SOCIASAVE_QUICKJS_PATH")
+    if configured and os.path.isfile(configured):
+        return configured
+
+    regular = shutil.which("qjs")
+    if regular:
+        return regular
+
+    try:
+        from jnius import autoclass
+        activity_class = autoclass("org.kivy.android.PythonActivity")
+        native_dir = str(activity_class.mActivity.getApplicationInfo().nativeLibraryDir)
+        candidate = os.path.join(native_dir, "libqjs.so")
+        if os.path.isfile(candidate):
+            return candidate
+    except Exception:
+        pass
+    return None
+
+
 def ffmpeg_diagnostic():
     executable = _ffmpeg_path()
     if not executable:
@@ -526,14 +548,22 @@ def _download_ytdlp(url, root, platform_name, log, on_progress=None, cookies_fil
     import yt_dlp
 
     executable = _ffmpeg_path()
-    if platform_name != "facebook":
+    youtube_ffmpeg_ready = False
+    if platform_name == "youtube":
+        diagnostic = ffmpeg_diagnostic()
+        youtube_ffmpeg_ready = diagnostic.startswith("FFmpeg ready:")
+        log("YouTube: " + diagnostic)
+        if not youtube_ffmpeg_ready:
+            log("YouTube: FFmpeg is not ready; this stage will use a progressive audio+video format.")
+    elif platform_name != "facebook":
         if not executable:
             raise DownloadError("FFmpeg is not executable on this device. " + ffmpeg_diagnostic())
         log(ffmpeg_diagnostic())
     elif executable:
         log("Facebook: FFmpeg is available; progressive single-file streams are still preferred.")
 
-    attempts = (None, ["web_embedded"], ["mweb"]) if platform_name == "youtube" else (None,)
+    # Keep yt-dlp's own default YouTube player-client selection.
+    attempts = (None,)
     last_error = None
     for player_clients in attempts:
         options = {
@@ -546,15 +576,18 @@ def _download_ytdlp(url, root, platform_name, log, on_progress=None, cookies_fil
             "extractor_retries": 3,
             "socket_timeout": 35,
         }
-        if executable:
+        if executable and (platform_name != "youtube" or youtube_ffmpeg_ready):
             options["ffmpeg_location"] = executable
         if cookies_file and os.path.isfile(cookies_file):
             options["cookiefile"] = cookies_file
             log(platform_name + ": using saved app-private session cookies.")
         if platform_name == "youtube":
-            options["remote_components"] = ["ejs:github"]
-            if player_clients:
-                options["extractor_args"] = {"youtube": {"player_client": player_clients}}
+            quickjs = _quickjs_path()
+            if quickjs:
+                options["js_runtimes"] = {"quickjs": {"path": quickjs}}
+                log("YouTube: QuickJS JavaScript runtime configured.")
+            else:
+                log("YouTube warning: bundled QuickJS runtime was not found; JavaScript challenge solving may fail.")
 
         label = "yt-dlp defaults" if not player_clients else ",".join(player_clients)
         log(platform_name + ": extracting metadata using " + label + ".")
@@ -591,7 +624,7 @@ def _download_ytdlp(url, root, platform_name, log, on_progress=None, cookies_fil
                 # Only fall back to separate best-video + best-audio when needed.
                 "format": (
                     "best[acodec!=none][vcodec!=none]"
-                    if platform_name == "facebook"
+                    if platform_name == "facebook" or (platform_name == "youtube" and not youtube_ffmpeg_ready)
                     else "best[acodec!=none][vcodec!=none]/bv+ba/b"
                 ),
                 "merge_output_format": "mkv",
@@ -611,6 +644,11 @@ def _download_ytdlp(url, root, platform_name, log, on_progress=None, cookies_fil
                 # so this path does not depend on the broken Android FFmpeg binary.
                 if not any(os.path.splitext(path)[1].lower() in VIDEO_EXTENSIONS for path in saved):
                     raise DownloadError("Facebook did not produce a progressive video file.")
+            elif platform_name == "youtube" and not youtube_ffmpeg_ready:
+                # Until the Android FFmpeg runtime is repaired, only request a
+                # progressive file that already contains both audio and video.
+                if not any(os.path.splitext(path)[1].lower() in VIDEO_EXTENSIONS for path in saved):
+                    raise DownloadError("YouTube did not produce a progressive video file.")
             else:
                 combined = [path for path in saved if _probe_streams(path) == (True, True)]
                 if not combined:
