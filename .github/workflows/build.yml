@@ -5,7 +5,7 @@ concurrency:
 on:
   workflow_dispatch:
   push:
-    branches: [main, master, feature/clipdrop-ui-and-download-flow, feature/sociasave-v1.4-foundation]
+    branches: [main, master, feature/clipdrop-ui-and-download-flow, feature/sociasave-v1.4-foundation, feature/youtube-quickjs-runtime]
 jobs:
   build:
     runs-on: ubuntu-24.04
@@ -35,24 +35,38 @@ jobs:
           python -m pip install --upgrade pip
           pip install "git+https://github.com/kivy/buildozer.git@76bac28545c66bbcc671d49aca553a747d69608e"
           pip install legacy-cgi setuptools cython==0.29.34 virtualenv
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
       - name: Build QuickJS JavaScript runtime for Android
         shell: bash
         run: |
           set -euo pipefail
-          sdkmanager "ndk;28.2.13676358"
+          NDK_DIR="$HOME/.buildozer/android/platform/android-ndk-r28c"
+          NDK_ARCHIVE="android-ndk-r28c-linux.zip"
+          mkdir -p "$(dirname "$NDK_DIR")"
+          if [[ ! -x "$NDK_DIR/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android29-clang" ]]; then
+            curl -fsSL --retry 3 "https://dl.google.com/android/repository/$NDK_ARCHIVE" -o "$NDK_ARCHIVE"
+            unzip -q "$NDK_ARCHIVE" -d "$HOME/.buildozer/android/platform"
+            rm -f "$NDK_ARCHIVE"
+          fi
+          TOOLCHAIN="$NDK_DIR/toolchains/llvm/prebuilt/linux-x86_64/bin"
           curl -fsSL --retry 3 https://bellard.org/quickjs/quickjs-2025-04-26.tar.xz -o quickjs.tar.xz
           tar -xf quickjs.tar.xz
-          TOOLCHAIN="$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin"
-          mkdir -p libs/arm64-v8a
+          mkdir -p libs/arm64-v8a libs/armeabi-v7a licenses
+          cp quickjs-2025-04-26/LICENSE licenses/QUICKJS-MIT-LICENSE.txt
+          make -C quickjs-2025-04-26 clean
           make -C quickjs-2025-04-26 -j2 qjs \
             CONFIG_CLANG=y CONFIG_TEMPORAL_INTL= \
-            CROSS_PREFIX="$TOOLCHAIN/aarch64-linux-android29-" \
-            HOST_CC=cc AR="$TOOLCHAIN/llvm-ar" STRIP="$TOOLCHAIN/llvm-strip"
+            CROSS_PREFIX="$TOOLCHAIN/aarch64-linux-android29-" HOST_CC=cc
           install -m 755 quickjs-2025-04-26/qjs libs/arm64-v8a/libqjs.so
-          file libs/arm64-v8a/libqjs.so
+          "$TOOLCHAIN/llvm-strip" libs/arm64-v8a/libqjs.so
+          make -C quickjs-2025-04-26 clean
+          make -C quickjs-2025-04-26 -j2 qjs \
+            CONFIG_CLANG=y CONFIG_TEMPORAL_INTL= \
+            CROSS_PREFIX="$TOOLCHAIN/armv7a-linux-androideabi29-" HOST_CC=cc
+          install -m 755 quickjs-2025-04-26/qjs libs/armeabi-v7a/libqjs.so
+          "$TOOLCHAIN/llvm-strip" libs/armeabi-v7a/libqjs.so
+          file libs/arm64-v8a/libqjs.so libs/armeabi-v7a/libqjs.so
           readelf -h libs/arm64-v8a/libqjs.so | grep -E "Class:|Machine:"
+          readelf -h libs/armeabi-v7a/libqjs.so | grep -E "Class:|Machine:"
       - name: Cache Buildozer data
         uses: actions/cache@v4
         with:
@@ -159,6 +173,8 @@ jobs:
             exit 1
           fi
           unzip -Z1 "$apk" | grep -Fx "lib/arm64-v8a/libqjs.so"
+          unzip -Z1 "$apk" | grep -Fx "lib/armeabi-v7a/libqjs.so"
+          unzip -Z1 "$apk" | grep -Fx "assets/licenses/QUICKJS-MIT-LICENSE.txt"
       - name: Verify Android bridge is packaged in DEX
         shell: bash
         run: |
