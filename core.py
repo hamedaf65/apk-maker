@@ -214,7 +214,22 @@ def _quickjs_path():
         native_dir = str(activity_class.mActivity.getApplicationInfo().nativeLibraryDir)
         candidate = os.path.join(native_dir, "libqjs.so")
         if os.path.isfile(candidate):
-            return candidate
+            # Android may deny direct execution from nativeLibraryDir. Mirror
+            # YTDLnis: execute the packaged ELF through a private app-storage symlink.
+            link_dir = os.path.join(tempfile.gettempdir(), "sociasave-runtime", "bin")
+            os.makedirs(link_dir, exist_ok=True)
+            link_path = os.path.join(link_dir, "qjs")
+            try:
+                if os.path.lexists(link_path):
+                    if os.path.islink(link_path) and os.readlink(link_path) == candidate:
+                        return link_path
+                    os.remove(link_path)
+                os.symlink(candidate, link_path)
+                return link_path
+            except OSError:
+                # Keep a direct-path fallback for Android variants that allow
+                # execution from nativeLibraryDir but restrict symlink creation.
+                return candidate
     except Exception:
         pass
     return None
