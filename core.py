@@ -211,12 +211,14 @@ def _quickjs_path():
     try:
         from jnius import autoclass
         activity_class = autoclass("org.kivy.android.PythonActivity")
-        native_dir = str(activity_class.mActivity.getApplicationInfo().nativeLibraryDir)
+        context = activity_class.mActivity.getApplicationContext()
+        native_dir = str(context.getApplicationInfo().nativeLibraryDir)
         candidate = os.path.join(native_dir, "libqjs.so")
         if os.path.isfile(candidate):
             # Android may deny direct execution from nativeLibraryDir. Mirror
-            # YTDLnis: execute the packaged ELF through a private app-storage symlink.
-            link_dir = os.path.join(tempfile.gettempdir(), "sociasave-runtime", "bin")
+            # YTDLnis: execute the packaged ELF through a no-backup app-storage symlink.
+            private_dir = str(context.getNoBackupFilesDir().getAbsolutePath())
+            link_dir = os.path.join(private_dir, "sociasave-runtime", "bin")
             os.makedirs(link_dir, exist_ok=True)
             link_path = os.path.join(link_dir, "qjs")
             try:
