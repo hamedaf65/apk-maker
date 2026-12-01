@@ -50,6 +50,10 @@ jobs:
           TOOLCHAIN="$NDK_DIR/toolchains/llvm/prebuilt/linux-x86_64/bin"
           curl -fsSL --retry 3 https://bellard.org/quickjs/quickjs-2025-04-26.tar.xz -o quickjs.tar.xz
           tar -xf quickjs.tar.xz
+          # Android's Bionic libc provides pthread symbols directly; the NDK
+          # does not ship a separate libpthread.so. Use the compiler's
+          # portable -pthread switch instead of the unavailable -lpthread.
+          sed -i 's/-lpthread/-pthread/g' quickjs-2025-04-26/Makefile
           mkdir -p libs/arm64-v8a libs/armeabi-v7a licenses
           cp quickjs-2025-04-26/LICENSE licenses/QUICKJS-MIT-LICENSE.txt
           make -C quickjs-2025-04-26 clean
