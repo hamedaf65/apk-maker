@@ -35,6 +35,24 @@ jobs:
           python -m pip install --upgrade pip
           pip install "git+https://github.com/kivy/buildozer.git@76bac28545c66bbcc671d49aca553a747d69608e"
           pip install legacy-cgi setuptools cython==0.29.34 virtualenv
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+      - name: Build QuickJS JavaScript runtime for Android
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdkmanager "ndk;28.2.13676358"
+          curl -fsSL --retry 3 https://bellard.org/quickjs/quickjs-2025-04-26.tar.xz -o quickjs.tar.xz
+          tar -xf quickjs.tar.xz
+          TOOLCHAIN="$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          mkdir -p libs/arm64-v8a
+          make -C quickjs-2025-04-26 -j2 qjs \
+            CONFIG_CLANG=y CONFIG_TEMPORAL_INTL= \
+            CROSS_PREFIX="$TOOLCHAIN/aarch64-linux-android29-" \
+            HOST_CC=cc AR="$TOOLCHAIN/llvm-ar" STRIP="$TOOLCHAIN/llvm-strip"
+          install -m 755 quickjs-2025-04-26/qjs libs/arm64-v8a/libqjs.so
+          file libs/arm64-v8a/libqjs.so
+          readelf -h libs/arm64-v8a/libqjs.so | grep -E "Class:|Machine:"
       - name: Cache Buildozer data
         uses: actions/cache@v4
         with:
@@ -131,6 +149,16 @@ jobs:
         with:
           name: sociasave-build-log
           path: build.log
+      - name: Verify QuickJS runtime is packaged in APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          apk="$(find bin -maxdepth 1 -type f -name '*.apk' -print -quit)"
+          if [[ -z "$apk" ]]; then
+            echo "No APK was produced in bin/."
+            exit 1
+          fi
+          unzip -Z1 "$apk" | grep -Fx "lib/arm64-v8a/libqjs.so"
       - name: Verify Android bridge is packaged in DEX
         shell: bash
         run: |
