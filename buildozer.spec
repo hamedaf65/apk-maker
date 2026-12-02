@@ -5,7 +5,7 @@ package.domain = org.hamedafshari
 source.dir = .
 source.include_exts = py,ttf,xml
 version = 2.0
-requirements = python3,kivy==2.3.2,yt-dlp==2026.10.26,yt-dlp-ejs==0.8.0,gallery-dl==1.32.20,ffmpeg,av_codecs,requests,urllib3,idna,charset-normalizer,certifi,sqlite3,openssl,arabic-reshaper,python-bidi==0.4.2,six
+requirements = python3,kivy==2.3.2,yt-dlp==2026.11.23,yt-dlp-ejs==0.8.0,gallery-dl==1.32.20,ffmpeg,av_codecs,requests,urllib3,idna,charset-normalizer,certifi,sqlite3,openssl,arabic-reshaper,python-bidi==0.4.2,six
 orientation = portrait
 fullscreen = 0
 android.permissions = INTERNET
