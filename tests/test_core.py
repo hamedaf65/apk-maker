@@ -1,4 +1,6 @@
+import os
 import re
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -107,6 +109,19 @@ class SociaSaveCoreTests(unittest.TestCase):
         for url in urls:
             with self.subTest(url=url):
                 self.assertIsNotNone(re.match(ThreadsIE._VALID_URL, url, re.VERBOSE))
+
+    def test_ffmpeg_path_does_not_mutate_library_search_path(self):
+        with tempfile.TemporaryDirectory() as native_dir:
+            candidate = os.path.join(native_dir, "libffmpegbin.so")
+            with open(candidate, "wb") as handle:
+                handle.write(b"test")
+            with patch.dict(os.environ, {
+                "SOCIASAVE_NATIVE_LIB_DIR": native_dir,
+                "LD_LIBRARY_PATH": "keep-this-value",
+            }):
+                with patch("core.shutil.which", return_value=None):
+                    self.assertEqual(core._ffmpeg_path(), candidate)
+                self.assertEqual(os.environ.get("LD_LIBRARY_PATH"), "keep-this-value")
 
 
 if __name__ == "__main__":

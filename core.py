@@ -191,7 +191,10 @@ def _ffmpeg_path():
             native_dir = str(activity_class.mActivity.getApplicationInfo().nativeLibraryDir)
         candidate = os.path.join(native_dir, "libffmpegbin.so")
         if os.path.isfile(candidate):
-            os.environ["LD_LIBRARY_PATH"] = native_dir + os.pathsep + os.environ.get("LD_LIBRARY_PATH", "")
+            # Do not prepend the app's entire nativeLibraryDir to LD_LIBRARY_PATH.
+            # It also contains the app's OpenSSL libcrypto.so, which can shadow
+            # Android platform libraries used by the FFmpeg subprocess.
+            # Android's app linker namespace already knows the packaged native dir.
             return candidate
     except Exception:
         pass
